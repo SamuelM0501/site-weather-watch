@@ -12,7 +12,10 @@ pinned: false
 
 # Site-Weather Watch: a self-correcting weather dashboard for construction sites
 
-CPSC 4820 (Data Visualization) final project.
+CPSC 4820 (Data Visualization) final project, Samuel Molina.
+
+* **Live dashboard:** https://site-weather-watch.onrender.com
+* **Video demo (about 5 min):** https://drive.google.com/file/d/12vceMSGb258BinXZIZpgjgC8chs7T5-7/view?usp=sharing
 
 A live Gradio dashboard for **construction superintendents and project managers** in Metro Vancouver,
 the Fraser Valley and Victoria. It answers one question: *in the next 12 hours, can we pour concrete, run the crane,
