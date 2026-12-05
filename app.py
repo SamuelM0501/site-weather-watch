@@ -426,7 +426,28 @@ def start_background():
     threading.Thread(target=run, daemon=True).start()
 
 
+def keep_awake(every_sec=600):
+    """Free Render services sleep after 15 min without visits, and their disk is wiped on restart.
+    Render sets RENDER_EXTERNAL_URL; visiting our own public link every 10 min keeps the service awake."""
+    import os
+    import time
+    import requests
+    url = os.environ.get("RENDER_EXTERNAL_URL")
+    if not url:
+        return
+
+    def ping():
+        while True:
+            time.sleep(every_sec)
+            try:
+                requests.get(url, timeout=30)
+            except requests.RequestException as e:
+                print("keep-awake ping failed:", e, flush=True)
+    threading.Thread(target=ping, daemon=True).start()
+
+
 start_background()
+keep_awake()
 demo = build()
 
 if __name__ == "__main__":
