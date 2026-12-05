@@ -5,6 +5,7 @@ Run continuously without the dashboard:    python pipeline.py --loop
 """
 import argparse
 import json
+import os
 import time
 import traceback
 from collections import defaultdict
@@ -145,14 +146,46 @@ def run_engine():
 
 
 # ---------------------------------------------------------------- collectors
+SEED_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "seed")
+
+
+def _seed_rows(name):
+    """Rows from the saved copy of the archives in seed/ (used only if an archive API is unavailable)."""
+    df = pd.read_csv(os.path.join(SEED_DIR, name), keep_default_na=False, na_values=[""])
+    return [{k: (None if pd.isna(v) else v) for k, v in r.items()} for r in df.to_dict("records")]
+
+
+def save_seed(days=BACKFILL_DAYS):
+    """Download both archives and save them to seed/ (run: python pipeline.py --save-seed)."""
+    os.makedirs(SEED_DIR, exist_ok=True)
+    pd.DataFrame(sources.fetch_metar_archive(days)).to_csv(os.path.join(SEED_DIR, "observations.csv"), index=False)
+    pd.DataFrame(sources.fetch_forecast_archive(days), columns=FC_COLS).to_csv(
+        os.path.join(SEED_DIR, "forecasts.csv"), index=False)
+
+
 def backfill(days=BACKFILL_DAYS):
+    """Fill the database from the archives. If an archive API refuses (e.g. HTTP 429 rate limit on a
+    shared cloud IP), fall back to the saved copy in seed/ so the dashboard can still start."""
     now = sources.utc_now().isoformat(timespec="seconds")
-    n = _store_obs(sources.fetch_metar_archive(days), "iem_archive")
-    db.log_fetch(now, "IEM METAR archive", n)
-    n = db.upsert("forecasts", sources.fetch_forecast_archive(days), FC_COLS)
-    db.log_fetch(now, "Open-Meteo historical forecast", n)
-    # Only replay the requested window, starting from a fresh model.
-    cutoff = (sources.utc_now() - pd.Timedelta(days=days)).strftime("%Y-%m-%dT%H:00")
+    try:
+        n = _store_obs(sources.fetch_metar_archive(days), "iem_archive")
+        db.log_fetch(now, "IEM METAR archive", n)
+    except Exception as e:
+        print("IEM archive unavailable, using saved copy:", e, flush=True)
+        n = _store_obs(_seed_rows("observations.csv"), "iem_archive_saved_copy")
+        db.log_fetch(now, "IEM METAR archive", n, f"saved copy used ({type(e).__name__})")
+    try:
+        n = db.upsert("forecasts", sources.fetch_forecast_archive(days), FC_COLS)
+        db.log_fetch(now, "Open-Meteo historical forecast", n)
+    except Exception as e:
+        print("Open-Meteo archive unavailable, using saved copy:", e, flush=True)
+        rows = [tuple(r[c] for c in FC_COLS[:-1]) + ("open-meteo_historical_forecast_saved_copy",)
+                for r in _seed_rows("forecasts.csv")]
+        n = db.upsert("forecasts", rows, FC_COLS)
+        db.log_fetch(now, "Open-Meteo historical forecast", n, f"saved copy used ({type(e).__name__})")
+    # Only replay the requested window (ending at the newest observation), starting from a fresh model.
+    last = db.query("SELECT MAX(obs_time) AS m FROM observations")["m"][0]
+    cutoff = (pd.Timestamp(last) - pd.Timedelta(days=days)).strftime("%Y-%m-%dT%H:00")
     with db.connect() as conn:
         conn.execute("DELETE FROM observations WHERE obs_time < ?", (cutoff,))
     return run_engine()
@@ -195,7 +228,12 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--backfill", action="store_true", help="build the database from archives (if empty)")
     ap.add_argument("--loop", action="store_true", help="keep collecting live data")
+    ap.add_argument("--save-seed", action="store_true", help="refresh the saved archive copy in seed/")
     a = ap.parse_args()
+    if a.save_seed:
+        save_seed()
+        print("Saved archive copy to", SEED_DIR)
+        raise SystemExit
     ensure_database()
     if a.loop:
         collector_loop()

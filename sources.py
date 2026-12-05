@@ -7,6 +7,7 @@
 """
 import io
 import re
+import time
 from datetime import datetime, timedelta, timezone
 
 import pandas as pd
@@ -18,6 +19,24 @@ HEADERS = {"User-Agent": "cpsc4820-weather-dashboard/1.0 (student project)"}
 TIMEOUT = 60
 
 PRECIP_RE = re.compile(r"(DZ|RA|SN|SG|PL|GR|GS|UP|SH|TS)")
+
+
+RETRY_STATUS = (429, 500, 502, 503, 504)
+
+
+def _get(url, params, timeout=TIMEOUT, tries=4):
+    """GET with retries: free APIs rate-limit shared cloud IPs (HTTP 429), so wait and try again."""
+    for i in range(tries):
+        try:
+            r = requests.get(url, params=params, headers=HEADERS, timeout=timeout)
+        except requests.RequestException:
+            if i == tries - 1:
+                raise
+        else:
+            if r.status_code not in RETRY_STATUS or i == tries - 1:
+                r.raise_for_status()
+                return r
+        time.sleep(5 * 3 ** i)  # 5 s, 15 s, 45 s
 
 
 def utc_now():
@@ -74,9 +93,7 @@ def _to_hourly(df):
 def fetch_metar_live(hours=6):
     """Latest observations from NOAA's Aviation Weather Center."""
     url = "https://aviationweather.gov/api/data/metar"
-    r = requests.get(url, params={"ids": ",".join(STATIONS), "format": "json", "hours": hours},
-                     headers=HEADERS, timeout=TIMEOUT)
-    r.raise_for_status()
+    r = _get(url, {"ids": ",".join(STATIONS), "format": "json", "hours": hours})
     data = r.json() if r.text.strip() else []
     df = pd.DataFrame([{
         "station": d.get("icaoId"),
@@ -99,9 +116,7 @@ def fetch_metar_archive(days):
         ("tz", "Etc/UTC"), ("format", "onlycomma"), ("latlon", "no"), ("missing", "M"),
         ("report_type", "3"), ("report_type", "4"),
     ]
-    r = requests.get("https://mesonet.agron.iastate.edu/cgi-bin/request/asos.py",
-                     params=params, headers=HEADERS, timeout=180)
-    r.raise_for_status()
+    r = _get("https://mesonet.agron.iastate.edu/cgi-bin/request/asos.py", params, timeout=180)
     raw = pd.read_csv(io.StringIO(r.text), na_values=["M"])
     df = pd.DataFrame({
         "station": raw["station"],
@@ -131,11 +146,10 @@ def fetch_forecast_live():
     issued_at = hour_str(utc_now())
     rows = []
     for sid, st in STATIONS.items():
-        r = requests.get("https://api.open-meteo.com/v1/forecast", params={
+        r = _get("https://api.open-meteo.com/v1/forecast", {
             "latitude": st["lat"], "longitude": st["lon"], "hourly": HOURLY_VARS,
             "timezone": "UTC", "past_hours": 2, "forecast_hours": 26,
-        }, headers=HEADERS, timeout=TIMEOUT)
-        r.raise_for_status()
+        })
         rows += _openmeteo_rows(r.json(), sid, issued_at, "open-meteo_forecast")
     return rows
 
@@ -146,10 +160,9 @@ def fetch_forecast_archive(days):
     end = (utc_now() + timedelta(days=1)).date().isoformat()
     rows = []
     for sid, st in STATIONS.items():
-        r = requests.get("https://historical-forecast-api.open-meteo.com/v1/forecast", params={
+        r = _get("https://historical-forecast-api.open-meteo.com/v1/forecast", {
             "latitude": st["lat"], "longitude": st["lon"], "hourly": HOURLY_VARS,
             "timezone": "UTC", "start_date": start, "end_date": end,
-        }, headers=HEADERS, timeout=TIMEOUT)
-        r.raise_for_status()
+        })
         rows += _openmeteo_rows(r.json(), sid, "archive", "open-meteo_historical_forecast")
     return rows

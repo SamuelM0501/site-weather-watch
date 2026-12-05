@@ -101,6 +101,11 @@ Both links work only while the computer running the app is on.
 Free Render services sleep after 15 minutes without visitors and wake on the next visit (about 1 minute).
 Their disk is temporary, so after waking the app rebuilds the database from the archives and keeps collecting.
 
+**Rate limits.** Free weather APIs limit requests per IP address, and cloud hosts share IPs, so an archive API can
+answer `429 Too Many Requests`. Every download is retried with back-off, and if an archive is still unavailable the
+replay starts from the saved copy in `seed/` (labelled `..._saved_copy` in the Data & pipeline tab).
+Refresh that copy with `python pipeline.py --save-seed`.
+
 ## Deploy to Hugging Face Spaces (requires HF PRO for Gradio Spaces)
 
 1. Create a new Space at https://huggingface.co/new-space with SDK **Gradio**.
@@ -120,6 +125,7 @@ Note: free Spaces have no persistent disk. If the Space restarts, it rebuilds th
 | `model.py` | self-correcting models (RLS, online logistic) |
 | `pipeline.py` | collectors, backfill, predict/score/learn engine |
 | `app.py` | Gradio dashboard |
+| `seed/` | saved copy of both archives, used only if an archive API refuses |
 
 ## Libraries
 

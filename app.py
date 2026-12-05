@@ -414,10 +414,11 @@ def start_background():
             pipeline.ensure_database()
             STATUS["msg"] = "Database ready. Collecting live data."
             STATUS["ready"] = True
-            pipeline.collector_loop()
-        except Exception as e:
-            STATUS["msg"] = f"Collector error: {e}"
-            raise
+        except Exception as e:  # keep the dashboard and the collector alive
+            import traceback
+            traceback.print_exc()
+            STATUS["msg"] = f"Start-up error: {e}. Retrying with live data."
+        pipeline.collector_loop()
     db.init_db()
     if db.query("SELECT COUNT(*) AS n FROM predictions")["n"][0] > 0:
         STATUS["ready"] = True
