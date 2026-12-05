@@ -160,7 +160,8 @@ def fetch_forecast_archive(days):
     end = (utc_now() + timedelta(days=1)).date().isoformat()
     rows = []
     for sid, st in STATIONS.items():
-        r = _get("https://historical-forecast-api.open-meteo.com/v1/forecast", {
+        # few, short tries: if the archive refuses, the replay uses the saved copy in seed/ instead
+        r = _get("https://historical-forecast-api.open-meteo.com/v1/forecast", timeout=20, tries=2, params={
             "latitude": st["lat"], "longitude": st["lon"], "hourly": HOURLY_VARS,
             "timezone": "UTC", "start_date": start, "end_date": end,
         })
