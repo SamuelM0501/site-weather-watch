@@ -440,7 +440,7 @@ def keep_awake(every_sec=600):
         while True:
             time.sleep(every_sec)
             try:
-                requests.get(url, timeout=30)
+                requests.get(url.rstrip("/") + "/health", timeout=30)
             except requests.RequestException as e:
                 print("keep-awake ping failed:", e, flush=True)
     threading.Thread(target=ping, daemon=True).start()
@@ -457,6 +457,14 @@ if __name__ == "__main__":
     # On a cloud host (Render, Koyeb, ...) the PORT variable is set: listen on all interfaces.
     port = os.environ.get("PORT")
     if port:
-        demo.launch(server_name="0.0.0.0", server_port=int(port))
+        # Serve the dashboard plus a tiny /health page: uptime pingers (cron-job.org) and the
+        # keep-awake thread fetch /health instead of the full dashboard page.
+        import uvicorn
+        from fastapi import FastAPI
+        from fastapi.responses import PlainTextResponse
+        server = FastAPI()
+        server.add_api_route("/health", lambda: PlainTextResponse("ok"), methods=["GET", "HEAD"])
+        server = gr.mount_gradio_app(server, demo, path="/")
+        uvicorn.run(server, host="0.0.0.0", port=int(port))
     else:
         demo.launch(share="--share" in sys.argv)

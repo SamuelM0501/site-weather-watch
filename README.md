@@ -100,8 +100,9 @@ Both links work only while the computer running the app is on.
 
 Free Render services sleep after 15 minutes without visitors and wake on the next visit (about 1 minute).
 Their disk is temporary, so after waking the app rebuilds the database from the archives and keeps collecting.
-To avoid this, on Render the app visits its own public link (`RENDER_EXTERNAL_URL`, set by Render) every 10 minutes,
-so it stays awake and keeps its database.
+To avoid this, on Render the app visits its own small `/health` page (via `RENDER_EXTERNAL_URL`, set by Render) every
+10 minutes, so it stays awake and keeps its database. External uptime pingers (e.g. cron-job.org) should also use
+`https://site-weather-watch.onrender.com/health`, which returns just `ok`; the full page is too large for them.
 
 **Rate limits.** Free weather APIs limit requests per IP address, and cloud hosts share IPs, so an archive API can
 answer `429 Too Many Requests`. Every download is retried with back-off, and if an archive is still unavailable the
